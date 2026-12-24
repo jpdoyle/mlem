@@ -24,7 +24,12 @@ pub(crate) fn keyring_dir() -> PathBuf {
 pub(crate) const MAX_NAME_LEN: usize = 64;
 
 pub(crate) fn validate_key_name(name: &str) -> Result<(), MlemError> {
-    let ok = !name.is_empty()
+    // `.` and `..` spell no path outside the keyring (joining a suffix
+    // keeps them inside), but they make odd filenames and no name a
+    // person would type, so they are rejected outright.
+    let ok = name != "."
+        && name != ".."
+        && !name.is_empty()
         && name.len() <= MAX_NAME_LEN
         && name
             .as_bytes()
@@ -55,13 +60,10 @@ pub(crate) const PUB_FILE_LEN: usize = PK_LEN + CT_LEN + SIG_LEN;
 /// Parse a public key file from its 8787-byte encoding, checking its
 /// ML-DSA signature over the key pair before anything is used (DESIGN.md:
 /// no data inconsistent with the signature is used for key material).
-pub(crate) fn parse_public_key(
-    file: &[u8],
-) -> Result<IdentityPub, MlemError> {
+pub(crate) fn parse_public_key(file: &[u8]) -> Result<IdentityPub, MlemError> {
     verify_file_len(file, PUB_FILE_LEN)?;
     let mldsa_pk: [u8; PK_LEN] = file[..PK_LEN].try_into().unwrap();
-    let mlkem_ek: [u8; CT_LEN] =
-        file[PK_LEN..PK_LEN + CT_LEN].try_into().unwrap();
+    let mlkem_ek: [u8; CT_LEN] = file[PK_LEN..PK_LEN + CT_LEN].try_into().unwrap();
     let sig: [u8; SIG_LEN] = file[PK_LEN + CT_LEN..].try_into().unwrap();
     if !crate::dsa::verify(
         &mldsa_pk,

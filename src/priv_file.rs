@@ -3,10 +3,10 @@ use crate::errors::MlemError;
 use crate::kem::DK_LEN;
 use crate::keys::{Nonce, Passphrase, RootKey, Salt};
 use rand::RngCore;
+use std::convert::TryInto;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::convert::TryInto;
 use std::path::Path;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -49,9 +49,7 @@ fn parse_priv_payload(payload: &[u8]) -> Result<IdentityPriv, MlemError> {
 
     let mut offset = 0usize;
 
-    if read_u32(payload, offset).map_err(|_| MlemError::BadPrivFile)?
-        != PRIV_FORMAT_VERSION
-    {
+    if read_u32(payload, offset).map_err(|_| MlemError::BadPrivFile)? != PRIV_FORMAT_VERSION {
         return Err(short);
     }
     offset += 4;
@@ -64,8 +62,7 @@ fn parse_priv_payload(payload: &[u8]) -> Result<IdentityPriv, MlemError> {
     dk.copy_from_slice(&payload[offset..offset + DK_LEN]);
     offset += DK_LEN;
 
-    let n_retired =
-        read_u32(payload, offset).map_err(|_| MlemError::BadPrivFile)?;
+    let n_retired = read_u32(payload, offset).map_err(|_| MlemError::BadPrivFile)?;
     offset += 4;
 
     let mut retired = Vec::new();
@@ -88,10 +85,7 @@ fn parse_priv_payload(payload: &[u8]) -> Result<IdentityPriv, MlemError> {
 /// Load the private key file at `path`, checking the MAC before anything
 /// is done with the ciphertext other than MAC checking (DESIGN.md, "The
 /// private key file": no data inconsistent with the MAC is parsed).
-pub(crate) fn read_private_key(
-    path: &Path,
-    pass: &Passphrase,
-) -> Result<IdentityPriv, MlemError> {
+pub(crate) fn read_private_key(path: &Path, pass: &Passphrase) -> Result<IdentityPriv, MlemError> {
     let mut whole_file = Vec::new();
     {
         let mut file = File::open(path).map_err(MlemError::Io)?;
@@ -121,14 +115,12 @@ pub(crate) fn read_private_key(
     // block as `mac_bytes`, and check that
     // mac_bytes == mac2b(HK,SB||CC). If either check fails, exit with an
     // error.
-        let (_, mut hmac) = root_key.create_states(Nonce(nonce_bytes));
-        hmac.update(&whole_file[..whole_file.len() - 64]);
-        let the_mac: [u8; 64] = hmac.finalize().as_bytes()[..64]
-            .try_into()
-            .unwrap();
-        if !bool::from(the_mac.ct_eq(&mac_bytes)) {
-            return Err(MlemError::BadPrivFile);
-        }
+    let (_, mut hmac) = root_key.create_states(Nonce(nonce_bytes));
+    hmac.update(&whole_file[..whole_file.len() - 64]);
+    let the_mac: [u8; 64] = hmac.finalize().as_bytes()[..64].try_into().unwrap();
+    if !bool::from(the_mac.ct_eq(&mac_bytes)) {
+        return Err(MlemError::BadPrivFile);
+    }
 
     // From this point on, all operations involving data read from the
     // file are checked against the MAC implicitly: the payload has been
@@ -186,7 +178,7 @@ pub(crate) fn write_private_key(
     let mut cc = Vec::new();
     cc.extend_from_slice(&nb_bytes);
     cipher
-        .try_apply_keystream(&mut *payload)
+        .try_apply_keystream(&mut payload[..])
         .map_err(|_| MlemError::BadPrivFile)?;
     cc.extend_from_slice(payload.as_slice());
 
@@ -199,11 +191,14 @@ pub(crate) fn write_private_key(
     // Output the file with mode 0600. The 0600 mode is fixed: a private
     // key file readable by others is the whole design point lost.
     {
-        // mode 0600 at create time: File::create opens 0666 under umask,
-        // so the file is never briefly world-readable.
+        // mode 0600 at open time: File::create opens 0666 under umask, so
+        // the file is never briefly world-readable. Overwriting is the
+        // rotate/re-encrypted case: the caller refuses a fresh overwrite
+        // where silently destroying a key would be a mistake.
         let mut file = OpenOptions::new()
             .write(true)
-            .create_new(true)
+            .create(true)
+            .truncate(true)
             .mode(0o600)
             .open(path)
             .map_err(MlemError::Io)?;

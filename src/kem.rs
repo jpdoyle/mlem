@@ -1,6 +1,6 @@
 use ml_kem::{
-    EncodedSizeUser, KemCore, MlKem1024,
     kem::{Decapsulate, DecapsulationKey, Encapsulate, EncapsulationKey},
+    EncodedSizeUser, KemCore, MlKem1024,
 };
 use rand::RngCore;
 use zeroize::Zeroizing;
@@ -40,15 +40,14 @@ pub(crate) fn generate() -> ([u8; DK_LEN], [u8; CT_LEN]) {
 /// Encapsulate a fresh shared secret to `ek_bytes`. The shared secret is
 /// the password master key's raw material and never gets written
 /// anywhere; the ciphertext is the only copy that goes into the file.
-pub(crate) fn encapsulate(
-    ek_bytes: &[u8; CT_LEN],
-) -> ([u8; CT_LEN], Zeroizing<[u8; SS_LEN]>) {
-    let (ct, shared) =
-        decoded_ek(ek_bytes).encapsulate(&mut rand::thread_rng()).unwrap();
+pub(crate) fn encapsulate(ek_bytes: &[u8; CT_LEN]) -> ([u8; CT_LEN], Zeroizing<[u8; SS_LEN]>) {
+    let (ct, shared) = decoded_ek(ek_bytes)
+        .encapsulate(&mut rand::thread_rng())
+        .unwrap();
     let mut ct_out = [0u8; CT_LEN];
     let mut ss = Zeroizing::new([0u8; SS_LEN]);
-    ct_out.copy_from_slice(&ct.as_slice());
-    ss.copy_from_slice(&shared.as_slice());
+    ct_out.copy_from_slice(ct.as_slice());
+    ss.copy_from_slice(shared.as_slice());
     (ct_out, ss)
 }
 
@@ -63,7 +62,7 @@ pub(crate) fn decapsulate(
     let ct: Ciphertext = ml_kem::array::Array::from(*ct_bytes);
     let shared = decoded_dk(dk_bytes).decapsulate(&ct)?;
     let mut ss = Zeroizing::new([0u8; SS_LEN]);
-    ss.copy_from_slice(&shared.as_slice());
+    ss.copy_from_slice(shared.as_slice());
     Ok(ss)
 }
 
@@ -72,8 +71,6 @@ pub(crate) fn decapsulate(
 /// ek is derived this way for the version match in `mlem decaps`.
 pub(crate) fn ek_of_dk(dk_bytes: &[u8; DK_LEN]) -> [u8; CT_LEN] {
     let mut out = [0u8; CT_LEN];
-    out.copy_from_slice(
-        &decoded_dk(dk_bytes).encapsulation_key().as_bytes(),
-    );
+    out.copy_from_slice(&decoded_dk(dk_bytes).encapsulation_key().as_bytes());
     out
 }

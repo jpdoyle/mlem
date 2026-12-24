@@ -7,12 +7,14 @@ extern crate quickcheck_macros;
 mod chacha;
 mod dsa;
 mod errors;
-mod keystore;
-mod kex;
 mod kem;
+mod kex;
 mod keys;
+mod keystore;
 mod password;
 mod priv_file;
+#[cfg(test)]
+mod tests;
 
 use clap::{StructOpt, ValueEnum};
 use clap_complete::{generate, generate_to, Shell};
@@ -182,8 +184,7 @@ fn keygen(name: &str) -> Result<(), MlemError> {
         return Err(MlemError::KeyNameExists(name.to_string()));
     }
 
-    let seed = crate::dsa::SigningSeed::generate()
-        .map_err(|e| MlemError::Rng(e.to_string()))?;
+    let seed = crate::dsa::SigningSeed::generate().map_err(|e| MlemError::Rng(e.to_string()))?;
     let (dk, ek) = crate::kem::generate();
     let identity = IdentityPriv {
         seed: *seed.as_bytes(),
@@ -195,8 +196,7 @@ fn keygen(name: &str) -> Result<(), MlemError> {
     let pass = read_priv_passphrase()?;
 
     priv_file::write_private_key(&priv_path, &pass, &identity)?;
-    let pub_bytes =
-        keystore::encode_public_key(seed.as_bytes(), &ek)?;
+    let pub_bytes = keystore::encode_public_key(seed.as_bytes(), &ek)?;
     fs::write(&pub_path, pub_bytes).map_err(MlemError::Io)?;
 
     eprintln!("wrote {} and {}", priv_path.display(), pub_path.display());
@@ -214,15 +214,23 @@ fn import(file: &std::path::Path, name: Option<String>) -> Result<(), MlemError>
         Some(name) => name,
         None => match file.file_stem().and_then(|s| s.to_str()) {
             Some(stem) => stem.to_string(),
-            None => {
-                return Err(MlemError::BadKeyName(format!("{}", file.display())))
-            }
+            None => return Err(MlemError::BadKeyName(format!("{}", file.display()))),
         },
     };
     keystore::validate_key_name(&name)?;
 
+    let dest = keystore::pub_key_path(&name);
+    // Importing the keyring's own copy is a no-op: fs::copy onto
+    // itself truncates the file to 0 bytes (the full_pipeline regression
+    // test caught that).
+    if let (Ok(src), Ok(dst)) = (fs::canonicalize(file), fs::canonicalize(&dest)) {
+        if src == dst {
+            return Ok(());
+        }
+    }
+
     fs::create_dir_all(keystore::keyring_dir()).map_err(MlemError::Io)?;
-    fs::copy(file, keystore::pub_key_path(&name)).map_err(MlemError::Io)?;
+    fs::copy(file, dest).map_err(MlemError::Io)?;
     eprintln!(
         "imported {} as {} in {}",
         file.display(),
@@ -242,8 +250,7 @@ fn rotate(name: &str) -> Result<(), MlemError> {
     // decrypted, the new KEM key is generated, and the same passphrase
     // re-encrypts the file with a fresh salt.
     let pass = read_priv_passphrase()?;
-    let mut identity =
-        priv_file::read_private_key(&priv_path, &pass)?;
+    let mut identity = priv_file::read_private_key(&priv_path, &pass)?;
 
     let (new_dk, new_ek) = crate::kem::generate();
     let old_dk = identity.dk;
@@ -271,21 +278,15 @@ fn encaps(
     let pw_len = password_length(&length)?;
     let recipient_pub = keystore::read_pub(recipient)?;
     let pass = read_priv_passphrase()?;
-    let my_priv = priv_file::read_private_key(
-        &keystore::priv_key_path(&me),
-        &pass,
-    )?;
+    let my_priv = priv_file::read_private_key(&keystore::priv_key_path(&me), &pass)?;
 
-    let (file_bytes, shared) = crate::kex::encapsulate_and_sign(
-        &my_priv.seed,
-        &recipient_pub.mlkem_ek,
-    )?;
+    let (file_bytes, shared) =
+        crate::kex::encapsulate_and_sign(&my_priv.seed, &recipient_pub.mlkem_ek)?;
     fs::write(encaps_file, &file_bytes).map_err(MlemError::Io)?;
 
     // The password is derived from the shared secret over the WHOLE
     // encaps file, so the two ends of the exchange agree byte for byte.
-    let password =
-        crate::password::kex_password(&shared, &file_bytes, pw_len);
+    let password = crate::password::kex_password(&shared, &file_bytes, pw_len);
     let stdout = std::io::stdout();
     {
         let mut out = stdout.lock();
@@ -317,10 +318,7 @@ fn decaps(
     }
 
     let pass = read_priv_passphrase()?;
-    let my_priv = priv_file::read_private_key(
-        &keystore::priv_key_path(&me),
-        &pass,
-    )?;
+    let my_priv = priv_file::read_private_key(&keystore::priv_key_path(&me), &pass)?;
 
     // Find the key version the sender was addressing: the current dk or
     // a retired one whose ek matches the file's recipient ek. A mismatch
@@ -348,8 +346,7 @@ fn decaps(
     let shared =
         crate::kem::decapsulate(dk, &parsed.ct).map_err(|()| MlemError::UnknownKeyVersion)?;
 
-    let password =
-        crate::password::kex_password(&shared, &file_bytes, pw_len);
+    let password = crate::password::kex_password(&shared, &file_bytes, pw_len);
     let stdout = std::io::stdout();
     {
         let mut out = stdout.lock();
@@ -385,20 +382,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let shell = Shell::from_str(shell.as_str(), true)?;
             match outdir {
                 None => {
-                    generate(
-                        shell,
-                        &mut Command::clap(),
-                        "mlem",
-                        &mut std::io::stdout(),
-                    );
+                    generate(shell, &mut Command::clap(), "mlem", &mut std::io::stdout());
                 }
                 Some(outdir) => {
-                    generate_to(
-                        shell,
-                        &mut Command::clap(),
-                        "mlem",
-                        outdir,
-                    )?;
+                    generate_to(shell, &mut Command::clap(), "mlem", outdir)?;
                 }
             }
             return Ok(());

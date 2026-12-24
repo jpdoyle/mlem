@@ -1,6 +1,6 @@
 use ml_dsa::{
-    EncodedSignature, EncodedVerifyingKey, MlDsa87,
-    Signature as MlDsaSignature, SigningKey, VerifyingKey,
+    EncodedSignature, EncodedVerifyingKey, MlDsa87, Signature as MlDsaSignature, SigningKey,
+    VerifyingKey,
 };
 use rand::RngCore;
 use zeroize::Zeroizing;
@@ -38,9 +38,7 @@ impl SigningSeed {
 
 /// A parsed ML-DSA-87 verifying key.
 pub(crate) fn verifying_key(pk_bytes: &[u8; PK_LEN]) -> VerifyingKey<MlDsa87> {
-    VerifyingKey::<MlDsa87>::decode(
-        &EncodedVerifyingKey::<MlDsa87>::from(*pk_bytes),
-    )
+    VerifyingKey::<MlDsa87>::decode(&EncodedVerifyingKey::<MlDsa87>::from(*pk_bytes))
 }
 
 /// Sign `msg` with context `ctx` (ml-dsa pure deterministic signing).
@@ -68,24 +66,24 @@ pub(crate) fn verify(
     ctx: &[u8],
     sig_bytes: &[u8; SIG_LEN],
 ) -> bool {
-    let sig = match MlDsaSignature::<MlDsa87>::decode(
-        &EncodedSignature::<MlDsa87>::from(*sig_bytes),
-    ) {
-        Some(sig) => sig,
-        None => return false,
-    };
+    let sig =
+        match MlDsaSignature::<MlDsa87>::decode(&EncodedSignature::<MlDsa87>::from(*sig_bytes)) {
+            Some(sig) => sig,
+            None => return false,
+        };
     verifying_key(pk_bytes).verify_with_context(msg, ctx, &sig)
 }
 
 /// The ML-DSA-87 verifying key derived from a seed, used by
 /// `keygen`/`rotate` to write the pub file without exporting the
 /// expanded key.
-pub(crate) fn pk_of_decoded_seed(
-    seed_bytes: &[u8; SEED_LEN],
-) -> [u8; PK_LEN] {
+pub(crate) fn pk_of_decoded_seed(seed_bytes: &[u8; SEED_LEN]) -> [u8; PK_LEN] {
     let mut out = [0u8; PK_LEN];
     out.copy_from_slice(
-        &signing_key_of(seed_bytes).expanded_key().verifying_key().encode(),
+        &signing_key_of(seed_bytes)
+            .expanded_key()
+            .verifying_key()
+            .encode(),
     );
     out
 }

@@ -18,10 +18,8 @@ pub(crate) const ROOT_KEY_LEN: usize = 64;
 /// The BLAKE2b personalization strings DESIGN.md fixes normatively ("The
 /// private key file" and note that they differ from scromble's so the two
 /// key schedules cannot share subkeys even by accident).
-pub(crate) const AUTH_PERSONALIZATION: &[u8] =
-    "mLeM2AuThEnTiCk".as_bytes();
-pub(crate) const KDF_PERSONALIZATION: &[u8] =
-    "mLeM2EnCrYpToRs".as_bytes();
+pub(crate) const AUTH_PERSONALIZATION: &[u8] = "mLeM2AuThEnTiCk".as_bytes();
+pub(crate) const KDF_PERSONALIZATION: &[u8] = "mLeM2EnCrYpToRs".as_bytes();
 
 /// The closed set of `key2b` domain-separation tags (DESIGN.md, "Private
 /// key file" and "The private key root key").
@@ -117,13 +115,8 @@ pub(crate) struct Salt(pub(crate) [u8; 64]);
 pub(crate) type HmacState = Box<blake2b_simd::State>;
 
 impl RootKey {
-    pub(crate) fn new(
-        pass: &Passphrase,
-        salt: &Salt,
-    ) -> Result<Self, MlemError> {
-        let hash_with_tag = |a2: argon2::Argon2,
-                             tag: Key2bTag|
-         -> Result<KeyHalf, MlemError> {
+    pub(crate) fn new(pass: &Passphrase, salt: &Salt) -> Result<Self, MlemError> {
+        let hash_with_tag = |a2: argon2::Argon2, tag: Key2bTag| -> Result<KeyHalf, MlemError> {
             let mut ret = KeyHalf([0u8; ROOT_KEY_LEN]);
             a2.hash_password_into(
                 pass.0.expose_secret().as_bytes(),
@@ -152,8 +145,7 @@ impl RootKey {
             hash_with_tag(a2id, Key2bTag::Argon2id)?
         };
 
-        let rk =
-            key2b::<U64>(&[0u8; 64], Key2bTag::Root, &[&rk_i, &rk_id]);
+        let rk = key2b::<U64>(&[0u8; 64], Key2bTag::Root, &[&rk_i, &rk_id]);
         let ret = Self(SecretBox::<RootKeyInner>::init_with_mut(|r| {
             r.0.copy_from_slice(rk.as_slice());
         }));
@@ -163,12 +155,8 @@ impl RootKey {
         Ok(ret)
     }
 
-    pub(crate) fn create_states(
-        &self,
-        nonce: Nonce,
-    ) -> (Box<CipherState>, HmacState) {
-        let mut hmac_key =
-            key2b::<U64>(&self.0.expose_secret().0, Key2bTag::Hmac, &[]);
+    pub(crate) fn create_states(&self, nonce: Nonce) -> (Box<CipherState>, HmacState) {
+        let mut hmac_key = key2b::<U64>(&self.0.expose_secret().0, Key2bTag::Hmac, &[]);
         let hmac = Box::new(
             blake2b_simd::Params::new()
                 .hash_length(64)
@@ -178,11 +166,7 @@ impl RootKey {
         );
         hmac_key.as_mut_slice().zeroize();
 
-        let mut cipher_key = key2b::<U32>(
-            &self.0.expose_secret().0,
-            Key2bTag::Encrypt,
-            &[],
-        );
+        let mut cipher_key = key2b::<U32>(&self.0.expose_secret().0, Key2bTag::Encrypt, &[]);
         let cipher = Box::new(CipherState::new(
             &<[u8; ROOT_KEY_LEN / 2]>::from(cipher_key),
             &nonce.0,
