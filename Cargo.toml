@@ -5,7 +5,6 @@ version = "0.1.0"
 authors = ["Joe Doyle <joethedoyle@protonmail.com>"]
 edition = "2018"
 license = "AGPL-3.0-or-later"
-license-file = "LICENSE"
 
 [profile.release]
 lto = "fat"
@@ -14,14 +13,17 @@ lto = "fat"
 opt-level = 1
 
 [dependencies]
-ml-dsa = "0.1"
-ml-kem = "0.2"
+ml-dsa = { version = "0.1", features = ["zeroize"] }
+ml-kem = { version = "0.2", features = ["zeroize"] }
 clap = { version = "3.0.0", features = ["derive"] }
 clap_complete = { version = "3.0.0" }
 argon2 = "0.4.1"
 blake2b_simd = "1.0.3"
 rand = "0.8.5"
 rand_chacha = "0.3.1"
+secrecy = "0.10.3"
+generic-array = "0.14.4"
+typenum = "1.14"
 subtle = "2.4.1"
 zeroize = "1.1.1"
 rpassword = "5.0"
