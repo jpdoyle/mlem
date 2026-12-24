@@ -1,3 +1,5 @@
 /target
 .*.sw*
 .direnv
+pi-notes.md
+/result
