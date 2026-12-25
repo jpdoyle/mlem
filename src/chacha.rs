@@ -384,10 +384,8 @@ mod chacha20_tests {
         ];
 
         state.try_apply_keystream(&mut expected_answer[..]).unwrap();
-        let mut i = 0;
-        for x in expected_answer {
-            assert_eq!(x, 0, "{}", i);
-            i += 1;
+        for (i, x) in expected_answer.iter().enumerate() {
+            assert_eq!(*x, 0, "{}", i);
         }
     }
 
@@ -413,12 +411,10 @@ mod chacha20_tests {
         ];
 
         state.try_seek(64u64).unwrap();
-        let mut i = 0;
-        for expected_answer in expected_answers.iter_mut() {
+        for (case, expected_answer) in expected_answers.iter_mut().enumerate() {
             state.try_apply_keystream(&mut expected_answer[..]).unwrap();
-            for x in expected_answer {
-                assert_eq!(*x, 0, "{}", i);
-                i += 1;
+            for (i, x) in expected_answer.iter().enumerate() {
+                assert_eq!(*x, 0, "case {} byte {}", case, i);
             }
         }
     }

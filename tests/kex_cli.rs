@@ -190,9 +190,6 @@ fn full_pipeline_through_scromble() {
 /// the output sink.
 #[test]
 fn tampered_encaps_file_outputs_nothing() {
-    if scrape_or_skip().is_none() {
-        return;
-    }
     let dir = scratch_dir("tamper");
     let demand = |a: &[&str]| run(&dir, a, Some(PASSPHRASE.as_bytes()));
 
@@ -248,9 +245,6 @@ fn tampered_encaps_file_outputs_nothing() {
 /// sender it claims to be is what the keyring is checked against.
 #[test]
 fn mismatched_sender_name_outputs_nothing() {
-    if scrape_or_skip().is_none() {
-        return;
-    }
     let dir = scratch_dir("mismatch");
     let demand = |a: &[&str]| run(&dir, a, Some(PASSPHRASE.as_bytes()));
 
@@ -293,9 +287,6 @@ fn mismatched_sender_name_outputs_nothing() {
 /// sender derived.
 #[test]
 fn rotate_keeps_old_encaps_files_working() {
-    if scrape_or_skip().is_none() {
-        return;
-    }
     let dir = scratch_dir("rotate");
     let out = run(&dir, &["keygen", "alice"], Some(PASSPHRASE.as_bytes()));
     assert_eq!(out.status.code(), Some(0), "{}", stderr_of(&out));
@@ -372,6 +363,23 @@ fn rotate_keeps_old_encaps_files_working() {
     );
     assert_eq!(after.status.code(), Some(0), "{}", stderr_of(&after));
     assert_eq!(after.stdout, encaps_after.stdout);
+}
+
+#[test]
+fn hard_link_self_import_does_not_truncate() {
+    let dir = scratch_dir("hard-link");
+    let keyring = dir.join("keyring");
+    let demand = |a: &[&str]| run(&keyring, a, Some(PASSPHRASE.as_bytes()));
+
+    let out = demand(&["keygen", "bob"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr_of(&out));
+
+    // A hard link has a different path but the same inode as the destination.
+    let alias = dir.join("alias.pub");
+    fs::hard_link(keyring.join("bob.pub"), &alias).unwrap();
+    let out = demand(&["import", alias.to_str().unwrap(), "bob"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr_of(&out));
+    assert_eq!(fs::metadata(keyring.join("bob.pub")).unwrap().len(), 8787);
 }
 
 fn stderr_of(out: &Output) -> String {

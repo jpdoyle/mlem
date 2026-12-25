@@ -28,12 +28,11 @@ const CHACHA_SEED_LEN: usize = 32;
 /// any pipe and read until EOF without special handling.
 const ASCII_CHARS: u32 = 95;
 
-/// `floor(2^32 / 95)`: the largest uniform-secure cutoff for
-/// rejection-sampling a byte in `0x20..=0x7e` from a `u32`. Values from
-/// `ACCEPT` up to `2^32` are rejected, so every accepted value is equally
-/// likely and the one-sized bias `2^32 mod 95` (10076) is thrown away.
-/// Pinned by the sampler test below.
-pub(crate) const ACCEPT_CUTOFF: u32 = 45_210_076;
+/// The largest multiple of 95 in the `u32` range. The accepted range
+/// `[0, ACCEPT_CUTOFF)` therefore contains exactly `ACCEPT_CUTOFF` values,
+/// and every residue modulo 95 occurs equally often. Only the six values
+/// at the top of the `u32` range are rejected.
+pub(crate) const ACCEPT_CUTOFF: u32 = (u32::MAX / ASCII_CHARS) * ASCII_CHARS;
 
 fn pw2b(key: &[u8; crate::kem::SS_LEN], data: &[&[u8]]) -> [u8; 64] {
     let mut hasher = Params::new()
@@ -63,10 +62,9 @@ fn seed2b(key: &[u8; 64], data: &[&[u8]]) -> [u8; CHACHA_SEED_LEN] {
 
 /// The password, sampled from the keystream of `rng`: for each char, a
 /// `u32` is drawn and rejected from `ACCEPT_CUTOFF` up, so accepted
-/// values mod `ASCII_CHARS` are uniform over `0x20..=0x7e`. The rejections
-/// at 0.0022% of draws keep the sample exact; without them, the one
-/// `u32 % 95` biased the sample by 0.0022% too, so they are the same
-/// problem and the rejection at 0.0022% fixes it.
+/// values mod `ASCII_CHARS` are uniform over `0x20..=0x7e`. The six
+/// rejected values at the top of the range keep the sample exact without
+/// introducing a meaningful rejection cost.
 pub(crate) fn sampled_password(rng: &mut ChaCha20Rng, length: usize) -> Zeroizing<Vec<u8>> {
     let mut password = Zeroizing::new(vec![0u8; length]);
     for b in password.iter_mut() {

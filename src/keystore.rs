@@ -105,6 +105,7 @@ pub(crate) fn priv_key_path(name: &str) -> PathBuf {
 }
 
 pub(crate) fn read_pub(name: &str) -> Result<IdentityPub, MlemError> {
+    validate_key_name(name)?;
     let file = fs::read(pub_key_path(name)).map_err(MlemError::Io)?;
     parse_public_key(&file)
 }

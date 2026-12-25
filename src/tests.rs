@@ -7,6 +7,7 @@ use crate::errors::MlemError;
 use crate::password::kex_password;
 use quickcheck::{QuickCheck, TestResult};
 use rand::RngCore;
+use std::os::unix::fs::PermissionsExt;
 
 const PW_LEN: usize = 256;
 
@@ -22,15 +23,16 @@ fn random_body(len: usize) -> Vec<u8> {
     v
 }
 
-/// The known-answer pin on the rejection-sampling cutoff: floor(2^32/95)
-/// == 45210076, and the discarded high tail is thinner than the modulus
-/// (2^32 - 45210076*95 == 10076), so every accepted value maps onto one
-/// of the 95 symbols equally and the sample is exact.
+/// The accepted range must contain a whole number of residue classes.
+/// Otherwise some printable characters have one more possible input than
+/// others, and the sampler is biased even though it rejects a tail.
 #[test]
 fn cutoff_is_uniform_secure() {
-    const ACCEPT: u32 = 45_210_076;
-    assert_eq!((1u64 << 32) - (ACCEPT as u64) * 95, 10076);
-    assert!(10076 < ACCEPT);
+    let accepted = crate::password::ACCEPT_CUTOFF as u64;
+    assert_eq!(accepted % 95, 0);
+    assert_eq!(accepted / 95, 45_210_182);
+    assert_eq!((1u64 << 32) - accepted, 6);
+    assert!(accepted > (1u64 << 31));
 }
 
 /// The password chars are in `0x20..=0x7e` and the derivation is
@@ -175,6 +177,21 @@ fn priv_file_round_trip() {
     )
     .unwrap();
 
+    // Rewriting an existing file must not preserve a permissive mode.
+    let mut permissions = std::fs::metadata(&tmp).unwrap().permissions();
+    permissions.set_mode(0o644);
+    std::fs::set_permissions(&tmp, permissions).unwrap();
+    crate::priv_file::write_private_key(
+        &tmp,
+        &crate::keys::Passphrase("pw".to_string().into()),
+        &inner,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::metadata(&tmp).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
     let read =
         crate::priv_file::read_private_key(&tmp, &crate::keys::Passphrase("pw".to_string().into()))
             .unwrap();
@@ -227,6 +244,10 @@ fn key_names_are_validated() {
     assert!(crate::keystore::validate_key_name("..").is_err());
     assert!(crate::keystore::validate_key_name("a b").is_err());
     assert!(crate::keystore::validate_key_name(&"x".repeat(65)).is_err());
+    assert!(matches!(
+        crate::keystore::read_pub("a/b"),
+        Err(MlemError::BadKeyName(_))
+    ));
 }
 
 fn old_key() -> [u8; 3168] {

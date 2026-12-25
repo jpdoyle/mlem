@@ -6,7 +6,7 @@ use rand::RngCore;
 use std::convert::TryInto;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -191,17 +191,19 @@ pub(crate) fn write_private_key(
     // Output the file with mode 0600. The 0600 mode is fixed: a private
     // key file readable by others is the whole design point lost.
     {
-        // mode 0600 at open time: File::create opens 0666 under umask, so
-        // the file is never briefly world-readable. Overwriting is the
-        // rotate/re-encrypted case: the caller refuses a fresh overwrite
-        // where silently destroying a key would be a mistake.
+        // Do not truncate until the permissions have been fixed. The
+        // open-time mode covers new files; set_permissions also covers
+        // existing files whose mode may have been changed externally.
         let mut file = OpenOptions::new()
             .write(true)
             .create(true)
-            .truncate(true)
+            .truncate(false)
             .mode(0o600)
             .open(path)
             .map_err(MlemError::Io)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(MlemError::Io)?;
+        file.set_len(0).map_err(MlemError::Io)?;
 
         let mut file_bytes: Vec<u8> = Vec::new();
         file_bytes.extend_from_slice(&salt_bytes);

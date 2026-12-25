@@ -267,14 +267,15 @@ fills exactly `n` bytes with rejection-sampled bytes of `0x20..=0x7e`
 (the 95 printable ASCII characters, newline excluded so a piped
 password survives every pipe):
 
-    cutoff := floor(2^32 / 95) == 45210076
+    cutoff := floor(2^32 / 95) * 95 == 4294967290
     for each char:
         repeat: u := rng.next_u32()
         until:  u < cutoff
         char := 0x20 + (u mod 95)
 
-Every accepted value is equally likely; the bias `2^32 mod 95` (10076)
-is thrown away by the rejections, which cost 0.0022% of draws.
+The accepted range contains a whole number of residue classes, so every
+accepted value is equally likely. The bias `2^32 mod 95` (6) is thrown
+away by rejecting only the six values at the top of the `u32` range.
 
 Password size
 -------------

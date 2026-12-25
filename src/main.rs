@@ -203,6 +203,24 @@ fn keygen(name: &str) -> Result<(), MlemError> {
     Ok(())
 }
 
+fn same_file(file: &std::path::Path, dest: &std::path::Path) -> bool {
+    if let (Ok(src), Ok(dst)) = (fs::canonicalize(file), fs::canonicalize(dest)) {
+        if src == dst {
+            return true;
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(src), Ok(dst)) = (fs::metadata(file), fs::metadata(dest)) {
+            return src.dev() == dst.dev() && src.ino() == dst.ino();
+        }
+    }
+
+    false
+}
+
 fn import(file: &std::path::Path, name: Option<String>) -> Result<(), MlemError> {
     let raw = fs::read(file).map_err(MlemError::Io)?;
     // parse_public_key verifies the ML-DSA signature over the pair
@@ -221,12 +239,10 @@ fn import(file: &std::path::Path, name: Option<String>) -> Result<(), MlemError>
 
     let dest = keystore::pub_key_path(&name);
     // Importing the keyring's own copy is a no-op: fs::copy onto
-    // itself truncates the file to 0 bytes (the full_pipeline regression
-    // test caught that).
-    if let (Ok(src), Ok(dst)) = (fs::canonicalize(file), fs::canonicalize(&dest)) {
-        if src == dst {
-            return Ok(());
-        }
+    // itself truncates the file to 0 bytes. Compare device/inode as well
+    // as canonical paths so hard links are covered.
+    if same_file(file, &dest) {
+        return Ok(());
     }
 
     fs::create_dir_all(keystore::keyring_dir()).map_err(MlemError::Io)?;
