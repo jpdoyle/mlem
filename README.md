@@ -1,3 +1,7 @@
+NOTE!!! this is AI-generated and not yet properly reviewed. Use at your own risk.
+=================================================================================
+
+
 `mlem`, a no-nonsense ml-kem key exchanger that feeds passwords to scromble
 ==========================================================================
 
